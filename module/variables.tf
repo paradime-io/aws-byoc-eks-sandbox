@@ -177,6 +177,12 @@ variable "default_instance_type" {
   description = "The EC2 instance type to use for the EKS cluster's default node group."
 }
 
+variable "default_ami_type" {
+  type        = string
+  default     = "AL2023_x86_64_STANDARD"
+  description = "AMI type for the default node group. Must match the architecture of default_instance_type."
+}
+
 
 variable "additional_tags" {
   type        = map(any)

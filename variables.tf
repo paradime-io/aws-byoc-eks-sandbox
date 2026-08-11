@@ -18,10 +18,10 @@ locals {
   )
 
   roles = {
-    provision_iam_role_name    = split("/", var.provision_iam_role_arn)[length(split("/", var.provision_iam_role_arn)) - 1]
-    deprovision_iam_role_name  = split("/", var.deprovision_iam_role_arn)[length(split("/", var.deprovision_iam_role_arn)) - 1]
-    maintenance_iam_role_name  = split("/", var.maintenance_iam_role_arn)[length(split("/", var.maintenance_iam_role_arn)) - 1]
-    break_glass_iam_role_name  = var.break_glass_iam_role_arn != "" ? split("/", var.break_glass_iam_role_arn)[length(split("/", var.break_glass_iam_role_arn)) - 1] : ""
+    provision_iam_role_name   = split("/", var.provision_iam_role_arn)[length(split("/", var.provision_iam_role_arn)) - 1]
+    deprovision_iam_role_name = split("/", var.deprovision_iam_role_arn)[length(split("/", var.deprovision_iam_role_arn)) - 1]
+    maintenance_iam_role_name = split("/", var.maintenance_iam_role_arn)[length(split("/", var.maintenance_iam_role_arn)) - 1]
+    break_glass_iam_role_name = var.break_glass_iam_role_arn != "" ? split("/", var.break_glass_iam_role_arn)[length(split("/", var.break_glass_iam_role_arn)) - 1] : ""
   }
 }
 
@@ -269,6 +269,27 @@ variable "default_instance_type" {
   type        = string
   default     = "t3a.medium"
   description = "The EC2 instance type to use for the EKS cluster's default node group."
+}
+
+variable "default_ami_type" {
+  type        = string
+  default     = "AL2023_x86_64_STANDARD"
+  description = <<-EOT
+    AMI type for the default node group. Must match the architecture of
+    default_instance_type: a Graviton instance type (m7g, c7g, r7g, t4g) needs
+    AL2023_ARM_64_STANDARD, otherwise EKS rejects the node group with
+    "[<type>] is not a valid instance type for requested amiType <ami>".
+  EOT
+
+  validation {
+    condition = contains([
+      "AL2023_x86_64_STANDARD",
+      "AL2023_ARM_64_STANDARD",
+      "BOTTLEROCKET_x86_64",
+      "BOTTLEROCKET_ARM_64",
+    ], var.default_ami_type)
+    error_message = "default_ami_type must be one of AL2023_x86_64_STANDARD, AL2023_ARM_64_STANDARD, BOTTLEROCKET_x86_64, BOTTLEROCKET_ARM_64."
+  }
 }
 
 

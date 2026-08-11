@@ -84,6 +84,7 @@ module "eks" {
   eks_managed_node_groups = {
     default = {
       instance_types = local.instance_types
+      ami_type       = var.default_ami_type
       min_size       = local.min_size
       max_size       = local.max_size
       desired_size   = local.desired_size
