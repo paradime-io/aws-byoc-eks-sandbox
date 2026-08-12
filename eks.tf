@@ -79,7 +79,48 @@ module "eks" {
   access_entries                           = local.access_entries
   enable_cluster_creator_admin_permissions = false
 
-  node_security_group_additional_rules = {}
+  # Node-to-node on every port, both directions.
+  #
+  # The module's built-in node group rules only allow the ephemeral range
+  # (tcp 1025-65535) between nodes, so a pod on node A cannot reach a pod on
+  # node B on any port below 1025 -- including 80 and 443. Anything that
+  # crosses a node boundary to a privileged port silently hangs and then
+  # times out; nothing is logged, because the packet never arrives.
+  #
+  # That is not a corner case under a Service of type LoadBalancer. In
+  # instance target mode every node is a target, and with
+  # externalTrafficPolicy: Cluster kube-proxy forwards to whichever backend
+  # pod it picks -- usually on another node. The result reads as a flaky
+  # backend: a fraction of requests die after exactly 5s with
+  # ERR_EMPTY_RESPONSE while the rest are fine, and the fraction tracks the
+  # odds of the chosen pod being remote.
+  #
+  # Verified on a 3-node cluster with an ingress-nginx DaemonSet: each pod
+  # reached the controller on its own node and timed out to the other two.
+  # Same target pod, cross-node: :80 timed out, :10254 returned 200, :8443
+  # returned 400. Only the port differs.
+  #
+  # This mirrors what the Paradime SaaS clusters already set
+  # (node_security_group_additional_rules.ingress_self_all, protocol -1,
+  # ports 0-0, self = true), which is why SaaS never hit this.
+  node_security_group_additional_rules = {
+    ingress_self_all = {
+      description = "Node to node all ports/protocols"
+      protocol    = "-1"
+      from_port   = 0
+      to_port     = 0
+      type        = "ingress"
+      self        = true
+    }
+    egress_self_all = {
+      description = "Node to node all ports/protocols"
+      protocol    = "-1"
+      from_port   = 0
+      to_port     = 0
+      type        = "egress"
+      self        = true
+    }
+  }
 
   eks_managed_node_groups = {
     default = {
