@@ -127,6 +127,33 @@ variable "maintenance_role_eks_access_entry_policy_associations" {
   # }
 }
 
+# Scalar shorthand for the cluster-admin case of the map above.
+#
+# The map variant cannot be set by every caller. Nuon writes sandbox [vars] to a
+# .tfvars file where every value is a *string*, and a quoted string is not
+# coerced into a complex type:
+#
+#   associations = "{\"cluster_admin\":{...}}"   -> Invalid value for input variable
+#
+# (`-var` on the command line does coerce, so this "works" locally and still
+# fails on the runner -- test with -var-file.) A bool has no such problem:
+# "true" parses straight to true, so this is expressible where the map is not.
+#
+# It is needed because the maintenance role deploys every component, and the
+# sandbox default RBAC group is deliberately "admin minus secrets get/list/watch"
+# with no cluster-scoped roles. Charts that install a secret manager and its RBAC
+# cannot run under that: they read back secrets they just created, need
+# ClusterRoles for CSI provisioners, and are refused as privilege escalation when
+# granting rights the granter does not hold.
+#
+# Ignored when maintenance_role_eks_access_entry_policy_associations is set, so
+# callers that can express the map keep full control.
+variable "maintenance_role_cluster_admin" {
+  type        = bool
+  description = "Grant the maintenance role AmazonEKSClusterAdminPolicy at cluster scope. Scalar alternative to maintenance_role_eks_access_entry_policy_associations for callers that can only pass strings."
+  default     = false
+}
+
 variable "deprovision_role_eks_access_entry_policy_associations" {
   type        = map(any)
   description = "EKS Cluster Access Entry Policy Associations for deprovision role."

@@ -7,6 +7,18 @@ locals {
   max_size       = var.max_size
   desired_size   = var.desired_size
 
+  // Built from the maintenance_role_cluster_admin bool so that callers who can
+  // only pass strings can still request cluster-admin. Empty when false, which
+  // is the module's existing default (RBAC group governs permissions).
+  maintenance_cluster_admin_associations = var.maintenance_role_cluster_admin ? {
+    cluster_admin = {
+      policy_arn = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+      access_scope = {
+        type = "cluster"
+      }
+    }
+  } : {}
+
   // access entries
   // three roles in play: provision, deprovision, maintenance
   // this becomes the provision role
@@ -18,9 +30,11 @@ locals {
       tags                = local.tags
     },
     "maintenance" = {
-      principal_arn       = var.maintenance_iam_role_arn
-      kubernetes_groups   = concat(["maintenance"], var.maintenance_role_eks_kubernetes_groups)
-      policy_associations = var.maintenance_role_eks_access_entry_policy_associations,
+      principal_arn     = var.maintenance_iam_role_arn
+      kubernetes_groups = concat(["maintenance"], var.maintenance_role_eks_kubernetes_groups)
+      # The explicit map wins; maintenance_role_cluster_admin is the scalar
+      # shorthand for callers that can only pass strings (see variables.tf).
+      policy_associations = length(var.maintenance_role_eks_access_entry_policy_associations) > 0 ? var.maintenance_role_eks_access_entry_policy_associations : local.maintenance_cluster_admin_associations,
       tags                = local.tags
     },
     "deprovision" = {
