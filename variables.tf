@@ -319,6 +319,35 @@ variable "default_ami_type" {
   }
 }
 
+# Root volume size for the default node group.
+#
+# The module previously left this unset, taking the EKS default of 20 GiB. That
+# is enough for a small estate but not for large application images: a node
+# holding a dozen or so images plus one ~4 GiB (compressed) image runs out
+# mid-extraction and the pull fails with
+#
+#   failed to extract layer ... to overlayfs: ... no space left on device
+#
+# reported to the pod as a plain ImagePullBackOff. The image and tag are both
+# fine, so it reads as a registry or permissions fault; the node's DiskPressure
+# condition is the real tell. Nodes that already hold the image keep working,
+# so the failure also looks intermittent -- it tracks which node the pod lands
+# on rather than anything about the pod.
+#
+# 20 GiB keeps the previous behaviour by default. For reference, the Paradime
+# SaaS clusters give their equivalent workers 50 GiB (ebs_size_worker) and use
+# 75-100 GiB for scheduler and larger instance types.
+variable "default_disk_size" {
+  type        = number
+  default     = 20
+  description = "Root volume size in GiB for the default node group. Raise it when the workload pulls large container images; the 20 GiB default fails mid-extraction with 'no space left on device'."
+
+  validation {
+    condition     = var.default_disk_size >= 20 && var.default_disk_size <= 16384
+    error_message = "default_disk_size must be between 20 and 16384 GiB."
+  }
+}
+
 
 variable "additional_tags" {
   type        = map(any)

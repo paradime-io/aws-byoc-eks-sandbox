@@ -140,6 +140,7 @@ module "eks" {
     default = {
       instance_types = local.instance_types
       ami_type       = var.default_ami_type
+      disk_size      = var.default_disk_size
       min_size       = local.min_size
       max_size       = local.max_size
       desired_size   = local.desired_size
