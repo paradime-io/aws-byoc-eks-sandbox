@@ -140,10 +140,33 @@ module "eks" {
     default = {
       instance_types = local.instance_types
       ami_type       = var.default_ami_type
-      disk_size      = var.default_disk_size
       min_size       = local.min_size
       max_size       = local.max_size
       desired_size   = local.desired_size
+
+      # Root volume size goes here, NOT in `disk_size`.
+      #
+      # terraform-aws-modules/eks creates a launch template for managed node
+      # groups by default, and `disk_size` is silently ignored the moment it
+      # does: the size has to be expressed as a block device mapping on the
+      # template instead. Setting only disk_size produces a node group that
+      # reports diskSize: null and nodes that quietly take the AMI default of
+      # 20 GiB -- no error, no warning, and terraform reports success.
+      #
+      # Verified the hard way on 2026-08-13: with disk_size = 50 the launch
+      # template came back with BlockDeviceMappings: none and all three nodes
+      # had 20 GiB volumes.
+      block_device_mappings = {
+        xvda = {
+          device_name = "/dev/xvda"
+          ebs = {
+            volume_size           = var.default_disk_size
+            volume_type           = "gp3"
+            encrypted             = true
+            delete_on_termination = true
+          }
+        }
+      }
 
       iam_role_additional_policies = {
         additional = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
