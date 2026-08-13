@@ -408,3 +408,45 @@ variable "tags" {
   type        = map(any)
   description = "List of custom tags to add to the install resources. Used for taxonomic purposes."
 }
+
+
+# Additional labelled+tainted node groups, as a JSON *string*.
+#
+# Why a string and not map(object): every Nuon [vars] value is rendered into a
+# .tfvars file as a quoted string, and terraform does not coerce a quoted
+# string into a complex type there (`-var` on the command line does, which
+# makes this easy to "prove" working locally and still fail on the runner --
+# test with -var-file). A scalar survives that trip intact, so the whole pool
+# specification travels as one JSON scalar and is jsondecode()d here.
+#
+# Shape: { "<env-label>": { instance_type, ami_type, disk_size, min_size,
+#                           max_size, desired_size } }
+#
+# Each entry becomes one managed node group carrying
+#   labels = { env = "<key>" }
+#   taints = { env = { key = "env", value = "<key>", effect = "NO_SCHEDULE" } }
+#
+# The label/taint pair mirrors the Paradime SaaS clusters, where the same
+# values are set as kubelet flags (--node-labels / --register-with-taints) in
+# self-managed launch templates. The mechanism differs -- managed node groups
+# set them through the EKS API -- but the scheduling result is identical, and
+# unlike a post-hoc `kubectl label` both survive node replacement, because EKS
+# reapplies them to every instance the group launches.
+#
+# The app charts hardcode this affinity (values are not exposed through the
+# charts), so a cluster without these pools cannot schedule the workload at
+# all: deployments require env=worker-arm, cronjobs env=cronjobs-arm, and the
+# scheduler DaemonSet accepts ONLY env=scheduler-arm/scheduler-arm-v2 with no
+# fallback.
+#
+# Defaults to "" so the module is unchanged for every other caller.
+variable "node_pools_json" {
+  type        = string
+  default     = ""
+  description = "JSON object of additional node groups keyed by env label; each gets labels.env and a matching NO_SCHEDULE taint. Passed as a string because Nuon [vars] cannot express complex types."
+
+  validation {
+    condition     = var.node_pools_json == "" || can(jsondecode(var.node_pools_json))
+    error_message = "node_pools_json must be empty or a valid JSON object."
+  }
+}
