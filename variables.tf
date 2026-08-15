@@ -127,6 +127,33 @@ variable "maintenance_role_eks_access_entry_policy_associations" {
   # }
 }
 
+# Scalar shorthand for the cluster-admin case of the map above.
+#
+# The map variant cannot be set by every caller. Nuon writes sandbox [vars] to a
+# .tfvars file where every value is a *string*, and a quoted string is not
+# coerced into a complex type:
+#
+#   associations = "{\"cluster_admin\":{...}}"   -> Invalid value for input variable
+#
+# (`-var` on the command line does coerce, so this "works" locally and still
+# fails on the runner -- test with -var-file.) A bool has no such problem:
+# "true" parses straight to true, so this is expressible where the map is not.
+#
+# It is needed because the maintenance role deploys every component, and the
+# sandbox default RBAC group is deliberately "admin minus secrets get/list/watch"
+# with no cluster-scoped roles. Charts that install a secret manager and its RBAC
+# cannot run under that: they read back secrets they just created, need
+# ClusterRoles for CSI provisioners, and are refused as privilege escalation when
+# granting rights the granter does not hold.
+#
+# Ignored when maintenance_role_eks_access_entry_policy_associations is set, so
+# callers that can express the map keep full control.
+variable "maintenance_role_cluster_admin" {
+  type        = bool
+  description = "Grant the maintenance role AmazonEKSClusterAdminPolicy at cluster scope. Scalar alternative to maintenance_role_eks_access_entry_policy_associations for callers that can only pass strings."
+  default     = false
+}
+
 variable "deprovision_role_eks_access_entry_policy_associations" {
   type        = map(any)
   description = "EKS Cluster Access Entry Policy Associations for deprovision role."
@@ -271,13 +298,54 @@ variable "default_instance_type" {
   description = "The EC2 instance type to use for the EKS cluster's default node group."
 }
 
-# NOTE: the architecture of ami_type must match default_instance_type. To run arm64
-# workloads, set ami_type to an ARM_64 variant and default_instance_type to a Graviton
-# instance (m7g/c7g/t4g); EKS rejects a mismatched pair at create time.
 variable "ami_type" {
   type        = string
   default     = "AL2023_x86_64_STANDARD"
-  description = "The AMI type for the EKS cluster's default node group. Use an ARM_64 variant (e.g. AL2023_ARM_64_STANDARD) to run the node group on Graviton instances."
+  description = <<-EOT
+    AMI type for the default node group. Must match the architecture of
+    default_instance_type: a Graviton instance type (m7g, c7g, r7g, t4g) needs
+    AL2023_ARM_64_STANDARD, otherwise EKS rejects the node group with
+    "[<type>] is not a valid instance type for requested amiType <ami>".
+  EOT
+
+  validation {
+    condition = contains([
+      "AL2023_x86_64_STANDARD",
+      "AL2023_ARM_64_STANDARD",
+      "BOTTLEROCKET_x86_64",
+      "BOTTLEROCKET_ARM_64",
+    ], var.ami_type)
+    error_message = "ami_type must be one of AL2023_x86_64_STANDARD, AL2023_ARM_64_STANDARD, BOTTLEROCKET_x86_64, BOTTLEROCKET_ARM_64."
+  }
+}
+
+# Root volume size for the default node group.
+#
+# The module previously left this unset, taking the EKS default of 20 GiB. That
+# is enough for a small estate but not for large application images: a node
+# holding a dozen or so images plus one ~4 GiB (compressed) image runs out
+# mid-extraction and the pull fails with
+#
+#   failed to extract layer ... to overlayfs: ... no space left on device
+#
+# reported to the pod as a plain ImagePullBackOff. The image and tag are both
+# fine, so it reads as a registry or permissions fault; the node's DiskPressure
+# condition is the real tell. Nodes that already hold the image keep working,
+# so the failure also looks intermittent -- it tracks which node the pod lands
+# on rather than anything about the pod.
+#
+# 20 GiB keeps the previous behaviour by default. For reference, the Paradime
+# SaaS clusters give their equivalent workers 50 GiB (ebs_size_worker) and use
+# 75-100 GiB for scheduler and larger instance types.
+variable "default_disk_size" {
+  type        = number
+  default     = 20
+  description = "Root volume size in GiB for the default node group. Raise it when the workload pulls large container images; the 20 GiB default fails mid-extraction with 'no space left on device'."
+
+  validation {
+    condition     = var.default_disk_size >= 20 && var.default_disk_size <= 16384
+    error_message = "default_disk_size must be between 20 and 16384 GiB."
+  }
 }
 
 
@@ -339,4 +407,46 @@ variable "internal_root_domain" {
 variable "tags" {
   type        = map(any)
   description = "List of custom tags to add to the install resources. Used for taxonomic purposes."
+}
+
+
+# Additional labelled+tainted node groups, as a JSON *string*.
+#
+# Why a string and not map(object): every Nuon [vars] value is rendered into a
+# .tfvars file as a quoted string, and terraform does not coerce a quoted
+# string into a complex type there (`-var` on the command line does, which
+# makes this easy to "prove" working locally and still fail on the runner --
+# test with -var-file). A scalar survives that trip intact, so the whole pool
+# specification travels as one JSON scalar and is jsondecode()d here.
+#
+# Shape: { "<env-label>": { instance_type, ami_type, disk_size, min_size,
+#                           max_size, desired_size } }
+#
+# Each entry becomes one managed node group carrying
+#   labels = { env = "<key>" }
+#   taints = { env = { key = "env", value = "<key>", effect = "NO_SCHEDULE" } }
+#
+# The label/taint pair mirrors the Paradime SaaS clusters, where the same
+# values are set as kubelet flags (--node-labels / --register-with-taints) in
+# self-managed launch templates. The mechanism differs -- managed node groups
+# set them through the EKS API -- but the scheduling result is identical, and
+# unlike a post-hoc `kubectl label` both survive node replacement, because EKS
+# reapplies them to every instance the group launches.
+#
+# The app charts hardcode this affinity (values are not exposed through the
+# charts), so a cluster without these pools cannot schedule the workload at
+# all: deployments require env=worker-arm, cronjobs env=cronjobs-arm, and the
+# scheduler DaemonSet accepts ONLY env=scheduler-arm/scheduler-arm-v2 with no
+# fallback.
+#
+# Defaults to "" so the module is unchanged for every other caller.
+variable "node_pools_json" {
+  type        = string
+  default     = ""
+  description = "JSON object of additional node groups keyed by env label; each gets labels.env and a matching NO_SCHEDULE taint. Passed as a string because Nuon [vars] cannot express complex types."
+
+  validation {
+    condition     = var.node_pools_json == "" || can(jsondecode(var.node_pools_json))
+    error_message = "node_pools_json must be empty or a valid JSON object."
+  }
 }
