@@ -298,7 +298,7 @@ variable "default_instance_type" {
   description = "The EC2 instance type to use for the EKS cluster's default node group."
 }
 
-variable "default_ami_type" {
+variable "ami_type" {
   type        = string
   default     = "AL2023_x86_64_STANDARD"
   description = <<-EOT
@@ -314,8 +314,8 @@ variable "default_ami_type" {
       "AL2023_ARM_64_STANDARD",
       "BOTTLEROCKET_x86_64",
       "BOTTLEROCKET_ARM_64",
-    ], var.default_ami_type)
-    error_message = "default_ami_type must be one of AL2023_x86_64_STANDARD, AL2023_ARM_64_STANDARD, BOTTLEROCKET_x86_64, BOTTLEROCKET_ARM_64."
+    ], var.ami_type)
+    error_message = "ami_type must be one of AL2023_x86_64_STANDARD, AL2023_ARM_64_STANDARD, BOTTLEROCKET_x86_64, BOTTLEROCKET_ARM_64."
   }
 }
 

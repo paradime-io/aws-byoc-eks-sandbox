@@ -25,7 +25,7 @@ locals {
       instance_types = [try(cfg.instance_type, var.default_instance_type)]
 
       // Derive the AMI architecture from the instance type rather than
-      // inheriting default_ami_type. AWS rejects a node group outright when
+      // inheriting ami_type. AWS rejects a node group outright when
       // the two disagree ("[m7g.xlarge] is not a valid instance type for
       // requested amiType AL2023_x86_64_STANDARD"), and a pool that overrides
       // instance_type without also overriding ami_type would otherwise inherit
@@ -36,7 +36,7 @@ locals {
         cfg.ami_type,
         can(regex("^(m7g|c7g|r7g|t4g|m6g|c6g|r6g|x2g|im4g|is4g)\\.", try(cfg.instance_type, var.default_instance_type)))
         ? "AL2023_ARM_64_STANDARD"
-        : var.default_ami_type
+        : var.ami_type
       )
       min_size     = try(cfg.min_size, 0)
       max_size     = try(cfg.max_size, var.max_size)
